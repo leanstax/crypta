@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# python/cmd/ shadows stdlib cmd module which pytest's debugging plugin needs
+addopts = "-p no:debugging"

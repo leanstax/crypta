@@ -1,0 +1,180 @@
+---
+# Collector CronJob
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: collector
+  namespace: crypta
+spec:
+  schedule: "*/5 * * * *"
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: collector
+        spec:
+          imagePullSecrets:
+            - name: regcred
+          restartPolicy: OnFailure
+          containers:
+            - name: collector
+              image: registry.leanstax.com/crypta-python:latest
+              command: ["python", "-m", "cmd.collector"]
+              envFrom:
+                - configMapRef:
+                    name: app-config
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+
+---
+# Analyzer Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: analyzer
+  namespace: crypta
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: analyzer
+  template:
+    metadata:
+      labels:
+        app: analyzer
+    spec:
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: analyzer
+          image: registry.leanstax.com/crypta-python:latest
+          command: ["python", "-m", "cmd.analyzer"]
+          envFrom:
+            - configMapRef:
+                name: app-config
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+
+---
+# Cleaner CronJob
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cleaner
+  namespace: crypta
+spec:
+  schedule: "*/5 * * * *"
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: cleaner
+        spec:
+          imagePullSecrets:
+            - name: regcred
+          restartPolicy: OnFailure
+          containers:
+            - name: cleaner
+              image: registry.leanstax.com/crypta-python:latest
+              command: ["python", "-m", "cmd.cleaner"]
+              envFrom:
+                - configMapRef:
+                    name: app-config
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+
+---
+# Spring Server Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server
+  namespace: crypta
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: server
+  template:
+    metadata:
+      labels:
+        app: server
+    spec:
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: server
+          image: registry.leanstax.com/crypta-server:latest
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: app-config
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+---
+# Frontend Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: crypta
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: frontend
+          image: registry.leanstax.com/crypta-frontend:latest
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi

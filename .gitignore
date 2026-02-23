@@ -1,0 +1,47 @@
+# Claude
+.claude/
+CLAUDE.md
+
+# Playwright MCP
+.playwright-mcp/
+
+# Docs
+docs/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+venv/
+.venv/
+
+# Java
+server/build/
+server/.gradle/
+server/bin/
+server/out/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# Playwright
+playwright-report/
+test-results/
+*.png
+*.jpeg
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Env
+.env
+.env.*

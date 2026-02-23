@@ -1,0 +1,99 @@
+services:
+  localstack:
+    image: localstack/localstack:3
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=s3
+    volumes:
+      - ./infra/localstack/init-s3.sh:/etc/localstack/init/ready.d/init-s3.sh
+    networks:
+      - crypto
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 5
+    networks:
+      - crypto
+
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: crypto
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./infra/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 5
+    networks:
+      - crypto
+
+  pushgateway:
+    image: prom/pushgateway:v1.9.0
+    ports:
+      - "9091:9091"
+    networks:
+      - crypto
+
+  collector:
+    build: ./python
+    command: ["cmd.collector"]
+    depends_on:
+      localstack:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    environment:
+      - S3_ENDPOINT=http://localstack:4566
+      - S3_BUCKET=crypto-raw
+      - REDIS_URL=redis://redis:6379/0
+      - BINANCE_BASE_URL=https://api.binance.com
+      - PUSHGATEWAY_URL=http://pushgateway:9091
+    networks:
+      - crypto
+
+  analyzer:
+    build: ./python
+    command: ["cmd.analyzer"]
+    depends_on:
+      localstack:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      - S3_ENDPOINT=http://localstack:4566
+      - S3_BUCKET=crypto-raw
+      - REDIS_URL=redis://redis:6379/0
+      - PG_DSN=postgresql://postgres:postgres@postgres:5432/crypto
+      - PUSHGATEWAY_URL=http://pushgateway:9091
+    networks:
+      - crypto
+
+  server:
+    build: ./server
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/crypto
+      - SPRING_DATASOURCE_USERNAME=postgres
+      - SPRING_DATASOURCE_PASSWORD=postgres
+    networks:
+      - crypto
+
+networks:
+  crypto:

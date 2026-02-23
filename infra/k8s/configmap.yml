@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: crypta
+data:
+  S3_ENDPOINT: "http://localstack:4566"
+  S3_BUCKET: "crypto-raw"
+  REDIS_URL: "redis://redis:6379/0"
+  PG_DSN: "postgresql://postgres:postgres@postgres:5432/crypto"
+  BINANCE_BASE_URL: "https://api.binance.com"
+  PUSHGATEWAY_URL: "http://pushgateway:9091"
+  SYMBOLS: "BTCUSDT,ETHUSDT,PAXGUSDT"
+  INTERVALS: "1h,4h,1d"
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/crypto"
+  SPRING_DATASOURCE_USERNAME: "postgres"
+  SPRING_DATASOURCE_PASSWORD: "postgres"

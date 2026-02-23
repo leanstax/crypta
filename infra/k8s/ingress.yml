@@ -1,0 +1,45 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: crypta-ingress
+  namespace: crypta
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  tls:
+    - hosts:
+        - crypta.leanstax.com
+        - crypta-api.leanstax.com
+        - crypta-o11y.leanstax.com
+      secretName: crypta-tls
+  rules:
+    - host: crypta.leanstax.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+    - host: crypta-api.leanstax.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: spring-server
+                port:
+                  number: 8080
+    - host: crypta-o11y.leanstax.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: grafana
+                port:
+                  number: 3000

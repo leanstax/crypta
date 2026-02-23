@@ -1,0 +1,107 @@
+name: Deploy to K3s
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  ORACLE_VM_IP: 213.35.112.142
+  SSH_USER: ubuntu
+  LOCAL_PORT: 6443
+  REMOTE_PORT: 6443
+
+jobs:
+  deploy:
+    name: Deploy to K3s Cluster
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up SSH key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/oci_key.pem
+          chmod 600 ~/.ssh/oci_key.pem
+          ssh-keyscan -H ${{ env.ORACLE_VM_IP }} >> ~/.ssh/known_hosts
+
+      - name: Install kubectl
+        run: |
+          curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+          chmod +x kubectl
+          sudo mv kubectl /usr/local/bin/
+          kubectl version --client
+
+      - name: Start SSH tunnel
+        run: |
+          ssh -i ~/.ssh/oci_key.pem \
+            -L ${{ env.LOCAL_PORT }}:localhost:${{ env.REMOTE_PORT }} \
+            -N -f \
+            -o ExitOnForwardFailure=yes \
+            -o ServerAliveInterval=60 \
+            -o ServerAliveCountMax=3 \
+            -o StrictHostKeyChecking=no \
+            ${{ env.SSH_USER }}@${{ env.ORACLE_VM_IP }}
+          sleep 5
+          timeout 10 bash -c 'until curl -k -s https://localhost:${{ env.LOCAL_PORT }}/api > /dev/null; do sleep 1; done' || exit 1
+
+      - name: Get kubeconfig from VM
+        run: |
+          ssh -i ~/.ssh/oci_key.pem \
+            -o StrictHostKeyChecking=no \
+            ${{ env.SSH_USER }}@${{ env.ORACLE_VM_IP }} \
+            "sudo cat /etc/rancher/k3s/k3s.yaml" > kubeconfig-remote.yaml
+          sed -i "s|server: https://127.0.0.1:6443|server: https://localhost:${{ env.LOCAL_PORT }}|g" kubeconfig-remote.yaml
+          sed -i "s|server: https://localhost:6443|server: https://localhost:${{ env.LOCAL_PORT }}|g" kubeconfig-remote.yaml
+
+      - name: Verify cluster connection
+        run: |
+          export KUBECONFIG=$(pwd)/kubeconfig-remote.yaml
+          kubectl get nodes
+
+      - name: Apply manifests
+        run: |
+          export KUBECONFIG=$(pwd)/kubeconfig-remote.yaml
+          kubectl apply -f infra/k8s/namespace.yml
+          kubectl apply -f infra/k8s/configmap.yml
+          kubectl apply -f infra/k8s/infra.yml
+          kubectl apply -f infra/k8s/services.yml
+          kubectl apply -f infra/k8s/apps.yml
+          kubectl apply -f infra/k8s/o11y.yml
+          kubectl apply -f infra/k8s/ingress.yml
+
+      - name: Restart deployments to pull latest images
+        run: |
+          export KUBECONFIG=$(pwd)/kubeconfig-remote.yaml
+          kubectl rollout restart deployment/analyzer -n crypta
+          kubectl rollout restart deployment/server -n crypta
+          kubectl rollout restart deployment/frontend -n crypta
+
+      - name: Wait for rollout
+        run: |
+          export KUBECONFIG=$(pwd)/kubeconfig-remote.yaml
+          kubectl rollout status deployment/analyzer -n crypta --timeout=120s
+          kubectl rollout status deployment/server -n crypta --timeout=120s
+          kubectl rollout status deployment/frontend -n crypta --timeout=120s
+
+      - name: Verify deployment
+        run: |
+          export KUBECONFIG=$(pwd)/kubeconfig-remote.yaml
+          echo "=== Pods ==="
+          kubectl get pods -n crypta
+          echo ""
+          echo "=== CronJobs ==="
+          kubectl get cronjobs -n crypta
+          echo ""
+          echo "=== Ingress ==="
+          kubectl get ingress -n crypta
+
+      - name: Cleanup SSH tunnel
+        if: always()
+        run: |
+          pkill -f "ssh.*${{ env.LOCAL_PORT }}:localhost:${{ env.REMOTE_PORT }}" || true

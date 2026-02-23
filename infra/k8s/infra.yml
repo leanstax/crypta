@@ -1,0 +1,184 @@
+---
+# PostgreSQL StatefulSet
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: crypta
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: crypto
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              value: postgres
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+            - name: init-sql
+              mountPath: /docker-entrypoint-initdb.d
+      volumes:
+        - name: init-sql
+          configMap:
+            name: postgres-init
+  volumeClaimTemplates:
+    - metadata:
+        name: postgres-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+
+---
+# PostgreSQL init SQL ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: crypta
+data:
+  001_init.sql: |
+    CREATE TABLE candles (
+        symbol      TEXT,
+        interval    TEXT,
+        timestamp   BIGINT,
+        open        DECIMAL,
+        high        DECIMAL,
+        low         DECIMAL,
+        close       DECIMAL,
+        volume      DECIMAL,
+        PRIMARY KEY (symbol, interval, timestamp)
+    );
+
+    CREATE TABLE indicators (
+        symbol      TEXT,
+        interval    TEXT,
+        timestamp   BIGINT,
+        name        TEXT,
+        value       DECIMAL,
+        signal      TEXT,
+        PRIMARY KEY (symbol, interval, timestamp, name)
+    );
+
+    CREATE TABLE summaries (
+        symbol      TEXT,
+        interval    TEXT,
+        timestamp   BIGINT,
+        ma_buy      INT,
+        ma_sell     INT,
+        ma_neutral  INT,
+        ma_overall  TEXT,
+        osc_buy     INT,
+        osc_sell    INT,
+        osc_neutral INT,
+        osc_overall TEXT,
+        overall     TEXT,
+        PRIMARY KEY (symbol, interval, timestamp)
+    );
+
+---
+# Redis Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: crypta
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+
+---
+# LocalStack Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: localstack
+  namespace: crypta
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: localstack
+  template:
+    metadata:
+      labels:
+        app: localstack
+    spec:
+      containers:
+        - name: localstack
+          image: localstack/localstack:3
+          ports:
+            - containerPort: 4566
+          env:
+            - name: SERVICES
+              value: s3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 300m
+              memory: 512Mi
+          volumeMounts:
+            - name: init-script
+              mountPath: /etc/localstack/init/ready.d
+      volumes:
+        - name: init-script
+          configMap:
+            name: localstack-init
+            defaultMode: 0755
+
+---
+# LocalStack init script ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: localstack-init
+  namespace: crypta
+data:
+  init-s3.sh: |
+    #!/bin/bash
+    awslocal s3 mb s3://crypto-raw
